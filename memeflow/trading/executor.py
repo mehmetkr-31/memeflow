@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from memeflow.core.guardrails import validate_trade
+from memeflow.providers.jupiter import JupiterClient
+from memeflow.providers.mint_resolver import MintResolver
+from memeflow.storage import repositories
+from memeflow.trading.execution_boundary import ExecutionBoundary
+
+
+class ManualBuyExecutor:
+    def __init__(self, db_path: str, jupiter_client: JupiterClient) -> None:
+        self.db_path = db_path
+        self.jupiter_client = jupiter_client
+        self.mint_resolver = MintResolver(db_path=db_path)
+        self.execution_boundary = ExecutionBoundary()
+
+    def preview_and_record(self, actor_id: str, symbol: str, amount_sol: float, thesis: str) -> dict | None:
+        token_meta = self.mint_resolver.resolve(symbol)
+        if not token_meta:
+            return {"ok": False, "reason": "mint_not_found"}
+
+        score = repositories.latest_score_by_symbol(self.db_path, symbol)
+        if not score:
+            return {"ok": False, "reason": "score_not_found"}
+        liquidity = repositories.get_latest_liquidity_by_symbol(self.db_path, symbol)
+        settings = repositories.get_actor_settings(self.db_path, actor_id)
+
+        guard = validate_trade(
+            amount_sol=amount_sol,
+            risk_score=float(score["risk_score"]),
+            liquidity_usd=liquidity,
+            max_trade_sol=float(settings["max_trade_sol"]),
+            max_risk_score=float(settings["max_risk_score"]),
+            min_liquidity_usd=float(settings["min_liquidity_usd"]),
+            paused=bool(settings["paused"]),
+        )
+        if not guard.ok:
+            return {"ok": False, "reason": guard.reason}
+
+        preview = self.jupiter_client.preview_buy(
+            symbol=symbol,
+            amount_sol=amount_sol,
+            output_mint=str(token_meta["mint"]),
+            output_decimals=token_meta.get("decimals"),
+        )
+        trade_id = repositories.record_buy_preview(
+            self.db_path,
+            actor_id=actor_id,
+            symbol=symbol,
+            amount_sol=amount_sol,
+            expected_tokens=preview.estimated_tokens,
+            thesis=thesis,
+        )
+        if trade_id is None:
+            return {"ok": False, "reason": "token_not_found"}
+        confirmation_code = repositories.create_trade_confirmation(self.db_path, trade_id)
+        return {
+            "ok": True,
+            "trade_id": trade_id,
+            "confirmation_code": confirmation_code,
+            "symbol": preview.symbol,
+            "amount_sol": preview.amount_sol,
+            "estimated_tokens": preview.estimated_tokens,
+            "price_impact_pct": preview.price_impact_pct,
+            "slippage_bps": preview.slippage_bps,
+            "quote_source": "jupiter_or_fallback",
+            "resolved_mint": token_meta["mint"],
+            "resolver_source": token_meta.get("source", "unknown"),
+            "status": "PREVIEW",
+        }
+
+    def confirm(self, actor_id: str, code: str) -> dict | None:
+        pending = repositories.get_pending_trade_by_code(self.db_path, code)
+        if not pending:
+            return None
+        if str(pending["actor_id"]) != actor_id:
+            return {"ok": False, "reason": "actor_mismatch"}
+
+        # Re-check dynamic guardrails before confirmation finalize.
+        symbol = str(pending["symbol"])
+        score = repositories.latest_score_by_symbol(self.db_path, symbol)
+        risk_score = float(score["risk_score"]) if score else 100.0
+        liquidity = repositories.get_latest_liquidity_by_symbol(self.db_path, symbol)
+        settings = repositories.get_actor_settings(self.db_path, actor_id)
+
+        guard = validate_trade(
+            amount_sol=float(pending["amount_in"]),
+            risk_score=risk_score,
+            liquidity_usd=liquidity,
+            max_trade_sol=float(settings["max_trade_sol"]),
+            max_risk_score=float(settings["max_risk_score"]),
+            min_liquidity_usd=float(settings["min_liquidity_usd"]),
+            paused=bool(settings["paused"]),
+        )
+        if not guard.ok:
+            return {"ok": False, "reason": f"guardrail_{guard.reason}"}
+
+        out = repositories.confirm_trade_by_code(self.db_path, code)
+        if not out or not out.get("ok"):
+            return out
+
+        submit = self.execution_boundary.submit_confirmed_buy(
+            symbol=str(out["symbol"]),
+            amount_sol=float(out["amount_in"]),
+        )
+        out["execution_mode"] = submit.mode
+        out["execution_tx_signature"] = submit.tx_signature
+        out["execution_message"] = submit.message
+        return out

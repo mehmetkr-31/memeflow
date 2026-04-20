@@ -1,0 +1,23 @@
+[project]
+name = "memeflow"
+version = "0.1.0"
+description = "Hermes-native memecoin discovery and assisted buy engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31.0",
+]
+
+[project.scripts]
+memeflow = "memeflow.interfaces.cli:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "."}
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["memeflow*"]

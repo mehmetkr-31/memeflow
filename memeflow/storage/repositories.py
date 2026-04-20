@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import secrets
+
+from memeflow.schemas.score import TokenScore
+from memeflow.schemas.token import TokenSnapshot
+from memeflow.storage.db import connect
+
+
+DEFAULT_SETTINGS = {
+    "max_trade_sol": 0.10,
+    "min_liquidity_usd": 50000.0,
+    "max_risk_score": 55.0,
+    "max_top10_holder_pct": 0.30,
+    "max_single_holder_pct": 0.08,
+    "max_rug_score": 30.0,
+    "max_sniper_bundle_pct": 0.20,
+    "min_mcap_usd": 70000.0,
+    "max_mcap_usd": 5000000.0,
+    "min_vol_mcap_ratio": 0.05,
+    "paused": 0,
+}
+
+
+def upsert_token(db_path: str, snap: TokenSnapshot) -> int:
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO tokens(chain, address, symbol, name)
+            VALUES(?, ?, ?, ?)
+            ON CONFLICT(address) DO UPDATE SET
+              symbol=excluded.symbol,
+              name=excluded.name,
+              updated_at=CURRENT_TIMESTAMP
+            """,
+            (snap.chain, snap.address, snap.symbol, snap.name),
+        )
+        row = conn.execute("SELECT id FROM tokens WHERE address=?", (snap.address,)).fetchone()
+        conn.commit()
+        return int(row["id"])
+
+
+def insert_snapshot(db_path: str, token_id: int, snap: TokenSnapshot) -> None:
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO token_snapshots(
+              token_id, source, price_usd, liquidity_usd, volume_1h, volume_24h,
+              txns_1h, txns_24h, age_minutes, captured_at
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                token_id,
+                snap.source,
+                snap.price_usd,
+                snap.liquidity_usd,
+                snap.volume_1h,
+                snap.volume_24h,
+                snap.txns_1h,
+                snap.txns_24h,
+                snap.age_minutes,
+                snap.captured_at.isoformat(),
+            ),
+        )
+        conn.commit()
+
+
+def insert_score(db_path: str, token_id: int, score: TokenScore) -> None:
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO token_scores(
+              token_id, attention_score, momentum_score, risk_score,
+              action_score, label, thesis
+            ) VALUES(?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                token_id,
+                score.attention_score,
+                score.momentum_score,
+                score.risk_score,
+                score.action_score,
+                score.label,
+                score.thesis,
+            ),
+        )
+        conn.commit()
+
+
+def get_token_by_symbol(db_path: str, symbol: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, chain, address, symbol, name, created_at, updated_at
+            FROM tokens
+            WHERE symbol = ?
+            ORDER BY updated_at DESC
+            LIMIT 1
+            """,
+            (symbol.upper(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_latest_liquidity_by_symbol(db_path: str, symbol: str) -> float:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT s.liquidity_usd
+            FROM token_snapshots s
+            JOIN tokens t ON t.id = s.token_id
+            WHERE t.symbol = ?
+            ORDER BY s.captured_at DESC
+            LIMIT 1
+            """,
+            (symbol.upper(),),
+        ).fetchone()
+        if not row:
+            return 0.0
+        return float(row["liquidity_usd"])
+
+
+def get_actor_settings(db_path: str, actor_id: str) -> dict:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM actor_settings WHERE actor_id=?", (actor_id,)).fetchone()
+        if row:
+            return dict(row)
+
+        conn.execute(
+            """
+            INSERT INTO actor_settings(
+              actor_id, max_trade_sol, min_liquidity_usd, max_risk_score,
+              max_top10_holder_pct, max_single_holder_pct, max_rug_score,
+              max_sniper_bundle_pct, min_mcap_usd, max_mcap_usd, min_vol_mcap_ratio, paused
+            )
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                actor_id,
+                DEFAULT_SETTINGS["max_trade_sol"],
+                DEFAULT_SETTINGS["min_liquidity_usd"],
+                DEFAULT_SETTINGS["max_risk_score"],
+                DEFAULT_SETTINGS["max_top10_holder_pct"],
+                DEFAULT_SETTINGS["max_single_holder_pct"],
+                DEFAULT_SETTINGS["max_rug_score"],
+                DEFAULT_SETTINGS["max_sniper_bundle_pct"],
+                DEFAULT_SETTINGS["min_mcap_usd"],
+                DEFAULT_SETTINGS["max_mcap_usd"],
+                DEFAULT_SETTINGS["min_vol_mcap_ratio"],
+                DEFAULT_SETTINGS["paused"],
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM actor_settings WHERE actor_id=?", (actor_id,)).fetchone()
+        return dict(row)
+
+
+def update_actor_setting(db_path: str, actor_id: str, key: str, value: float | int) -> bool:
+    allowed = {
+        "max_trade_sol",
+        "min_liquidity_usd",
+        "max_risk_score",
+        "max_top10_holder_pct",
+        "max_single_holder_pct",
+        "max_rug_score",
+        "max_sniper_bundle_pct",
+        "min_mcap_usd",
+        "max_mcap_usd",
+        "min_vol_mcap_ratio",
+        "paused",
+    }
+    if key not in allowed:
+        return False
+    with connect(db_path) as conn:
+        conn.execute(
+            f"UPDATE actor_settings SET {key}=?, updated_at=CURRENT_TIMESTAMP WHERE actor_id=?",
+            (value, actor_id),
+        )
+        if conn.total_changes == 0:
+            # ensure defaults exist then update again
+            get_actor_settings(db_path, actor_id)
+            conn.execute(
+                f"UPDATE actor_settings SET {key}=?, updated_at=CURRENT_TIMESTAMP WHERE actor_id=?",
+                (value, actor_id),
+            )
+        conn.commit()
+    return True
+
+
+def latest_scores(db_path: str, limit: int = 10) -> list[dict]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT t.symbol, t.address, s.attention_score, s.momentum_score, s.risk_score,
+                   s.action_score, s.label, s.thesis, s.created_at
+            FROM token_scores s
+            JOIN tokens t ON t.id = s.token_id
+            ORDER BY s.action_score DESC, s.created_at DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def latest_score_by_symbol(db_path: str, symbol: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT t.symbol, t.address, s.attention_score, s.momentum_score, s.risk_score,
+                   s.action_score, s.label, s.thesis, s.created_at
+            FROM token_scores s
+            JOIN tokens t ON t.id = s.token_id
+            WHERE t.symbol = ?
+            ORDER BY s.created_at DESC
+            LIMIT 1
+            """,
+            (symbol.upper(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def add_watch(db_path: str, symbol: str) -> bool:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT id FROM tokens WHERE symbol=?", (symbol.upper(),)).fetchone()
+        if not row:
+            return False
+        token_id = int(row["id"])
+        conn.execute("INSERT OR IGNORE INTO watchlist(token_id) VALUES(?)", (token_id,))
+        conn.commit()
+        return True
+
+
+def list_watchlist(db_path: str) -> list[dict]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT t.symbol, t.address, w.created_at
+            FROM watchlist w
+            JOIN tokens t ON t.id = w.token_id
+            ORDER BY w.created_at DESC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def record_buy_preview(
+    db_path: str,
+    actor_id: str,
+    symbol: str,
+    amount_sol: float,
+    expected_tokens: float,
+    thesis: str,
+) -> int | None:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT id FROM tokens WHERE symbol=?", (symbol.upper(),)).fetchone()
+        if not row:
+            return None
+        token_id = int(row["id"])
+        cursor = conn.execute(
+            """
+            INSERT INTO trades(actor_id, token_id, side, amount_in, amount_in_symbol, expected_amount_out, status, thesis)
+            VALUES(?, ?, 'BUY', ?, 'SOL', ?, 'PREVIEW', ?)
+            """,
+            (actor_id, token_id, amount_sol, expected_tokens, thesis),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def create_trade_confirmation(db_path: str, trade_id: int, ttl_minutes: int = 10) -> str:
+    code = secrets.token_hex(3).upper()
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat()
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO trade_confirmations(trade_id, confirmation_code, status, expires_at)
+            VALUES(?, ?, 'PENDING', ?)
+            """,
+            (trade_id, code, expires_at),
+        )
+        conn.commit()
+    return code
+
+
+def get_pending_trade_by_code(db_path: str, code: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
+                   t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
+                   tk.symbol
+            FROM trade_confirmations tc
+            JOIN trades t ON t.id = tc.trade_id
+            JOIN tokens tk ON tk.id = t.token_id
+            WHERE tc.confirmation_code = ?
+            LIMIT 1
+            """,
+            (code.upper(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def confirm_trade_by_code(db_path: str, code: str) -> dict | None:
+    now = datetime.now(timezone.utc).isoformat()
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
+                   t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
+                   tk.symbol
+            FROM trade_confirmations tc
+            JOIN trades t ON t.id = tc.trade_id
+            JOIN tokens tk ON tk.id = t.token_id
+            WHERE tc.confirmation_code = ?
+            LIMIT 1
+            """,
+            (code.upper(),),
+        ).fetchone()
+        if not row:
+            return None
+
+        item = dict(row)
+        if item["status"] != "PENDING":
+            return {"ok": False, "reason": "already_used", **item}
+        if item["expires_at"] < now:
+            return {"ok": False, "reason": "expired", **item}
+
+        conn.execute(
+            """
+            UPDATE trade_confirmations
+            SET status='CONFIRMED', confirmed_at=CURRENT_TIMESTAMP
+            WHERE id=?
+            """,
+            (item["confirmation_id"],),
+        )
+        conn.execute("UPDATE trades SET status='CONFIRMED' WHERE id=?", (item["trade_id"],))
+        conn.commit()
+        return {"ok": True, **item}
