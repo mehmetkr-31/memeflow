@@ -1,0 +1,13 @@
+# Core dependencies
+requests>=2.31.0
+
+# Solana blockchain
+solders>=0.20.0
+solana>=0.34.0
+
+# Optional: Data providers
+# birdeye-py  # If available
+
+# Development
+pytest>=7.4.0
+pytest-asyncio>=0.21.0

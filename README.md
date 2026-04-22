@@ -93,14 +93,59 @@ Enable X commentary via Hermes `xurl` skill:
 ```bash
 export MEMEFLOW_X_SIGNAL_ENABLED=true
 export MEMEFLOW_HERMES_BIN=hermes
-# optional: if your upstream hermes checkout is separate
-# export MEMEFLOW_HERMES_BIN=/tmp/hermes-upstream/hermes
 export MEMEFLOW_X_SIGNAL_TIMEOUT_SECONDS=25
 export MEMEFLOW_HERMES_RECOMMENDER_ENABLED=true
 export MEMEFLOW_HERMES_RECOMMENDER_TIMEOUT_SECONDS=22
 ```
 
-Then use:
+### X API Setup
 
+1. **Create X Developer Account**: https://developer.x.com/en/portal/dashboard
+2. **Create an app** with OAuth 1.0a enabled
+3. **Configure xurl**:
+```bash
+# Install xurl
+npm install -g @xdevplatform/xurl
+
+# Add your app credentials
+xurl auth apps add memeflow \
+  --client-id "YOUR_CLIENT_ID" \
+  --client-secret "YOUR_CLIENT_SECRET"
+
+# Configure OAuth 1.0a (recommended)
+xurl auth oauth1 --app memeflow \
+  --consumer-key "YOUR_API_KEY" \
+  --consumer-secret "YOUR_API_SECRET" \
+  --access-token "YOUR_ACCESS_TOKEN" \
+  --token-secret "YOUR_TOKEN_SECRET"
+
+# Verify authentication
+xurl auth status
+```
+
+4. **Known Issues**:
+   - **CreditsDepleted**: X API Free Tier has monthly limits. Upgrade to Basic/Pro tier or wait for monthly reset.
+   - **OAuth2 fails**: Use OAuth 1.0a instead (more stable for API v2 endpoints).
+   - **Callback URL**: If using OAuth2, add `http://127.0.0.1:8080/callback` in app settings.
+
+Then use:
 - `memeflow xcheck <SYMBOL>`
 - Telegram `/xcheck <SYMBOL>`
+
+## Solana Wallet Integration
+
+Enable real trade execution:
+
+```bash
+# Generate Solana keypair
+solana-keygen new --outfile ~/.config/solana/id.json
+
+# Set execution mode (default: dry_run)
+export MEMEFLOW_EXECUTION_MODE=live  # Use with caution!
+export SOLANA_KEYPAIR_PATH=~/.config/solana/id.json
+
+# Fund your wallet
+solana airdrop 1  # Devnet only
+```
+
+**⚠️ Warning**: Live mode will execute real trades. Use a dedicated hot wallet with small amounts only.
