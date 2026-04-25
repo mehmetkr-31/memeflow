@@ -42,6 +42,7 @@ python -m memeflow.interfaces.telegram_bot
 ## Commands
 
 - `memeflow init-db`
+- `memeflow demo-seed`
 - `memeflow scan`
 - `memeflow top`
 - `memeflow why <SYMBOL>`

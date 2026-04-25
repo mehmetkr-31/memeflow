@@ -4,6 +4,7 @@ import argparse
 from textwrap import dedent
 
 from memeflow.config import get_settings
+from memeflow.core.demo import seed_demo_data
 from memeflow.core.service import MemeFlowService
 from memeflow.providers.jupiter import JupiterClient
 from memeflow.storage import repositories
@@ -31,6 +32,14 @@ def cmd_scan() -> None:
     for i, row in enumerate(results, start=1):
         print(f"{i}. {row['symbol']} | {row['label']} | action={row['action_score']}")
         print(f"   reason: {row['thesis']}")
+
+
+def cmd_demo_seed() -> None:
+    settings = get_settings()
+    rows = seed_demo_data(settings.db_path)
+    print(f"Seeded demo dataset into {settings.db_path}:")
+    for row in rows:
+        print(f"- {row['symbol']} | {row['label']} | action={row['action_score']}")
 
 
 def cmd_top(limit: int) -> None:
@@ -360,6 +369,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init-db")
     sub.add_parser("scan")
+    sub.add_parser("demo-seed")
 
     p_top = sub.add_parser("top")
     p_top.add_argument("--limit", type=int, default=10)
@@ -413,6 +423,8 @@ def main() -> None:
         cmd_init_db()
     elif args.cmd == "scan":
         cmd_scan()
+    elif args.cmd == "demo-seed":
+        cmd_demo_seed()
     elif args.cmd == "top":
         cmd_top(args.limit)
     elif args.cmd == "why":
