@@ -21,3 +21,6 @@ package-dir = {"" = "."}
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["memeflow*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
