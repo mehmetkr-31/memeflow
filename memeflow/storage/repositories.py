@@ -391,3 +391,65 @@ def get_trade(db_path: str, actor_id: str, trade_id: int) -> dict | None:
             (trade_id, actor_id),
         ).fetchone()
         return dict(row) if row else None
+
+
+def ensure_telegram_subscriber(db_path: str, chat_id: int) -> dict:
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO telegram_subscribers(chat_id, alerts_enabled)
+            VALUES(?, 0)
+            ON CONFLICT(chat_id) DO NOTHING
+            """,
+            (chat_id,),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT chat_id, alerts_enabled, created_at, updated_at
+            FROM telegram_subscribers
+            WHERE chat_id=?
+            """,
+            (chat_id,),
+        ).fetchone()
+        return dict(row)
+
+
+def set_telegram_alerts(db_path: str, chat_id: int, enabled: bool) -> None:
+    ensure_telegram_subscriber(db_path, chat_id)
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE telegram_subscribers
+            SET alerts_enabled=?, updated_at=CURRENT_TIMESTAMP
+            WHERE chat_id=?
+            """,
+            (1 if enabled else 0, chat_id),
+        )
+        conn.commit()
+
+
+def get_telegram_subscriber(db_path: str, chat_id: int) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT chat_id, alerts_enabled, created_at, updated_at
+            FROM telegram_subscribers
+            WHERE chat_id=?
+            """,
+            (chat_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_telegram_alert_subscribers(db_path: str) -> list[int]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT chat_id
+            FROM telegram_subscribers
+            WHERE alerts_enabled = 1
+            ORDER BY updated_at DESC
+            """
+        ).fetchall()
+        return [int(r["chat_id"]) for r in rows]

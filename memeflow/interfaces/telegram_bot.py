@@ -27,7 +27,6 @@ class TelegramBotAdapter:
             db_path=self.settings.db_path,
             jupiter_client=JupiterClient(base_url=self.settings.jupiter_api_base),
         )
-        self.subscribers: set[int] = set()
         self._alert_lock = threading.Lock()
 
     def run(self) -> None:
@@ -56,6 +55,7 @@ class TelegramBotAdapter:
             {"command": "buy", "description": "Buy preview"},
             {"command": "trades", "description": "Trade history"},
             {"command": "trade", "description": "Trade detail"},
+            {"command": "alerts", "description": "Watchlist alerts on/off/status"},
             {"command": "help", "description": "Yardim"},
         ]
         try:
@@ -92,7 +92,7 @@ class TelegramBotAdapter:
             data = str(callback.get("data") or "").strip()
             chat_id = (callback.get("message") or {}).get("chat", {}).get("id")
             if chat_id and data:
-                self.subscribers.add(int(chat_id))
+                repositories.ensure_telegram_subscriber(self.settings.db_path, int(chat_id))
                 actor_id = self._actor_id(int(chat_id))
                 repositories.get_actor_settings(self.settings.db_path, actor_id)
                 self._handle_callback(chat_id, actor_id, data)
@@ -103,7 +103,7 @@ class TelegramBotAdapter:
         chat_id = msg.get("chat", {}).get("id")
         if not chat_id or not text:
             return
-        self.subscribers.add(int(chat_id))
+        repositories.ensure_telegram_subscriber(self.settings.db_path, int(chat_id))
         text = self._normalize_command_text(text)
 
         actor_id = self._actor_id(int(chat_id))
@@ -127,6 +127,7 @@ class TelegramBotAdapter:
                     /buy <SYMBOL> <SOL_AMOUNT>
                     /trades
                     /trade <ID>
+                    /alerts on|off|status
                     CONFIRM <CODE>
 
                     keys: max_trade_sol, min_liquidity_usd, max_risk_score, max_top10_holder_pct,
@@ -444,29 +445,49 @@ class TelegramBotAdapter:
             )
             return
 
+        if text.startswith("/alerts"):
+            parts = text.split()
+            if len(parts) != 2 or parts[1].lower() not in {"on", "off", "status"}:
+                self._send(chat_id, "Usage: /alerts on|off|status")
+                return
+            action = parts[1].lower()
+            if action == "on":
+                repositories.set_telegram_alerts(self.settings.db_path, int(chat_id), True)
+                self._send(chat_id, "Watchlist alerts enabled. Use /alerts off to disable.")
+                return
+            if action == "off":
+                repositories.set_telegram_alerts(self.settings.db_path, int(chat_id), False)
+                self._send(chat_id, "Watchlist alerts disabled.")
+                return
+            sub = repositories.ensure_telegram_subscriber(self.settings.db_path, int(chat_id))
+            status = "on" if bool(sub["alerts_enabled"]) else "off"
+            self._send(chat_id, f"Watchlist alerts: {status}")
+            return
+
         self._send(chat_id, "Unknown command. Use /help.")
 
     def _watch_alert_loop(self) -> None:
         interval = max(60, int(self.settings.watch_alert_scan_seconds))
         while True:
             time.sleep(interval)
-            if not self.subscribers:
+            subscribers = repositories.list_telegram_alert_subscribers(self.settings.db_path)
+            if not subscribers:
                 continue
             if not self._alert_lock.acquire(blocking=False):
                 continue
             try:
-                self._scan_and_alert_watchlist()
+                self._scan_and_alert_watchlist(subscribers)
             finally:
                 self._alert_lock.release()
 
-    def _scan_and_alert_watchlist(self) -> None:
+    def _scan_and_alert_watchlist(self, subscribers: list[int]) -> None:
         before = self._watchlist_score_map()
         self.service.run_scan()
         after = self._watchlist_score_map()
         alerts = self._build_watchlist_alerts(before, after)
         if not alerts:
             return
-        for chat_id in list(self.subscribers):
+        for chat_id in subscribers:
             self._send(chat_id, alerts)
 
     def _watchlist_score_map(self) -> dict[str, dict]:

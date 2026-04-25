@@ -68,6 +68,7 @@ Telegram commands:
 - `/buy <SYMBOL> <SOL_AMOUNT>`
 - `/trades`
 - `/trade <ID>`
+- `/alerts on|off|status`
 - `CONFIRM <CODE>`
 
 Setting keys:
@@ -146,8 +147,10 @@ export MEMEFLOW_WATCH_ALERT_SCAN_SECONDS=300
 export MEMEFLOW_WATCH_ALERT_MIN_ACTION_DELTA=8
 ```
 
+Use Telegram `/alerts on` to subscribe, `/alerts off` to unsubscribe, and `/alerts status` to check state.
+
 Notes:
-- Alerts are sent only after at least one chat has interacted with the bot.
+- Alert subscriptions are stored in SQLite and survive bot restarts.
 - Manual `/scan` and periodic scan share the same lock to avoid overlapping runs.
 
 ## Solana Wallet Integration

@@ -92,6 +92,13 @@ CREATE TABLE IF NOT EXISTS trade_confirmations (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(trade_id) REFERENCES trades(id)
 );
+
+CREATE TABLE IF NOT EXISTS telegram_subscribers (
+  chat_id INTEGER PRIMARY KEY,
+  alerts_enabled INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
