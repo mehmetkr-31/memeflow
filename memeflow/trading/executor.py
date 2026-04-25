@@ -23,6 +23,7 @@ class ManualBuyExecutor:
         if not score:
             return {"ok": False, "reason": "score_not_found"}
         liquidity = repositories.get_latest_liquidity_by_symbol(self.db_path, symbol)
+        risk_metrics = repositories.latest_risk_metrics_by_symbol(self.db_path, symbol)
         settings = repositories.get_actor_settings(self.db_path, actor_id)
 
         guard = validate_trade(
@@ -33,6 +34,14 @@ class ManualBuyExecutor:
             max_risk_score=float(settings["max_risk_score"]),
             min_liquidity_usd=float(settings["min_liquidity_usd"]),
             paused=bool(settings["paused"]),
+            top10_holder_pct=_optional_float(risk_metrics, "top10_holder_pct"),
+            max_top10_holder_pct=float(settings["max_top10_holder_pct"]),
+            single_holder_pct=_optional_float(risk_metrics, "single_holder_pct"),
+            max_single_holder_pct=float(settings["max_single_holder_pct"]),
+            rug_score=_optional_float(risk_metrics, "rug_score"),
+            max_rug_score=float(settings["max_rug_score"]),
+            sniper_bundle_pct=_optional_float(risk_metrics, "sniper_bundle_pct"),
+            max_sniper_bundle_pct=float(settings["max_sniper_bundle_pct"]),
         )
         if not guard.ok:
             return {"ok": False, "reason": guard.reason}
@@ -81,6 +90,7 @@ class ManualBuyExecutor:
         score = repositories.latest_score_by_symbol(self.db_path, symbol)
         risk_score = float(score["risk_score"]) if score else 100.0
         liquidity = repositories.get_latest_liquidity_by_symbol(self.db_path, symbol)
+        risk_metrics = repositories.latest_risk_metrics_by_symbol(self.db_path, symbol)
         settings = repositories.get_actor_settings(self.db_path, actor_id)
 
         guard = validate_trade(
@@ -91,6 +101,14 @@ class ManualBuyExecutor:
             max_risk_score=float(settings["max_risk_score"]),
             min_liquidity_usd=float(settings["min_liquidity_usd"]),
             paused=bool(settings["paused"]),
+            top10_holder_pct=_optional_float(risk_metrics, "top10_holder_pct"),
+            max_top10_holder_pct=float(settings["max_top10_holder_pct"]),
+            single_holder_pct=_optional_float(risk_metrics, "single_holder_pct"),
+            max_single_holder_pct=float(settings["max_single_holder_pct"]),
+            rug_score=_optional_float(risk_metrics, "rug_score"),
+            max_rug_score=float(settings["max_rug_score"]),
+            sniper_bundle_pct=_optional_float(risk_metrics, "sniper_bundle_pct"),
+            max_sniper_bundle_pct=float(settings["max_sniper_bundle_pct"]),
         )
         if not guard.ok:
             return {"ok": False, "reason": f"guardrail_{guard.reason}"}
@@ -115,3 +133,9 @@ class ManualBuyExecutor:
         out["execution_message"] = submit.message
         out["trade_status"] = lifecycle_status
         return out
+
+
+def _optional_float(row: dict | None, key: str) -> float | None:
+    if not row or row.get(key) is None:
+        return None
+    return float(row[key])

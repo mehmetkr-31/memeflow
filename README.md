@@ -85,6 +85,18 @@ Setting keys:
 - `min_vol_mcap_ratio`
 - `paused` (`on/off`, `true/false`, `1/0`)
 
+## Risk Providers
+
+Optional RugCheck + GMGN risk enrichment can be enabled for scan scoring and buy guardrails:
+
+```bash
+export MEMEFLOW_RISK_PROVIDERS_ENABLED=true
+export RUGCHECK_API_BASE=https://api.rugcheck.xyz/v1
+export GMGN_API_BASE=https://gmgn.ai/defi/quotation/v1
+```
+
+When enabled, `/why <SYMBOL>` and `memeflow why <SYMBOL>` include latest holder concentration, rug score, and sniper metrics when providers return data. Provider failures are soft fallback and do not break scans.
+
 ## Notes
 
 - This project is for research/workflow tooling, not investment advice.

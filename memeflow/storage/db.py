@@ -42,6 +42,21 @@ CREATE TABLE IF NOT EXISTS token_scores (
   FOREIGN KEY(token_id) REFERENCES tokens(id)
 );
 
+CREATE TABLE IF NOT EXISTS token_risk_metrics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  top10_holder_pct REAL,
+  single_holder_pct REAL,
+  rug_score REAL,
+  sniper_bundle_pct REAL,
+  mint_authority_disabled INTEGER,
+  freeze_authority_disabled INTEGER,
+  liquidity_locked INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(token_id) REFERENCES tokens(id)
+);
+
 CREATE TABLE IF NOT EXISTS watchlist (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token_id INTEGER NOT NULL,

@@ -33,6 +33,14 @@ class Settings:
     }
     watch_alert_scan_seconds: int = int(os.getenv("MEMEFLOW_WATCH_ALERT_SCAN_SECONDS", "300"))
     watch_alert_min_action_delta: float = float(os.getenv("MEMEFLOW_WATCH_ALERT_MIN_ACTION_DELTA", "8"))
+    risk_providers_enabled: bool = os.getenv("MEMEFLOW_RISK_PROVIDERS_ENABLED", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    rugcheck_api_base: str = os.getenv("RUGCHECK_API_BASE", "https://api.rugcheck.xyz/v1")
+    gmgn_api_base: str = os.getenv("GMGN_API_BASE", "https://gmgn.ai/defi/quotation/v1")
 
 
 def get_settings() -> Settings:

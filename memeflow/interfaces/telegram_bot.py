@@ -171,6 +171,16 @@ class TelegramBotAdapter:
             if not row:
                 self._send(chat_id, f"No score found for {symbol}. Run /scan first.")
                 return
+            risk = repositories.latest_risk_metrics_by_symbol(self.settings.db_path, symbol)
+            risk_line = "Risk metrics: unavailable"
+            if risk:
+                risk_line = (
+                    f"Risk metrics: source={escape(str(risk['source']))} "
+                    f"top10={_fmt_pct(risk.get('top10_holder_pct'))} "
+                    f"single={_fmt_pct(risk.get('single_holder_pct'))} "
+                    f"rug={_fmt_value(risk.get('rug_score'))} "
+                    f"sniper={_fmt_pct(risk.get('sniper_bundle_pct'))}"
+                )
             msg = dedent(
                 f"""
                 <b>{escape(row['symbol'])}</b>
@@ -183,6 +193,7 @@ class TelegramBotAdapter:
                 Risk: {escape(str(row['risk_score']))}
 
                 Reason: {escape(str(row['thesis']))}
+                {risk_line}
                 X analizi icin: /xcheck {escape(row['symbol'])}
                 """
             ).strip()
@@ -549,6 +560,16 @@ class TelegramBotAdapter:
             if not row:
                 self._send(chat_id, f"No score found for {symbol}. Run /scan first.")
                 return
+            risk = repositories.latest_risk_metrics_by_symbol(self.settings.db_path, symbol)
+            risk_line = "Risk metrics: unavailable"
+            if risk:
+                risk_line = (
+                    f"Risk metrics: source={escape(str(risk['source']))} "
+                    f"top10={_fmt_pct(risk.get('top10_holder_pct'))} "
+                    f"single={_fmt_pct(risk.get('single_holder_pct'))} "
+                    f"rug={_fmt_value(risk.get('rug_score'))} "
+                    f"sniper={_fmt_pct(risk.get('sniper_bundle_pct'))}"
+                )
             msg = dedent(
                 f"""
                 <b>{escape(row['symbol'])}</b>
@@ -561,6 +582,7 @@ class TelegramBotAdapter:
                 Risk: {escape(str(row['risk_score']))}
 
                 Reason: {escape(str(row['thesis']))}
+                {risk_line}
                 X analizi icin: /xcheck {escape(row['symbol'])}
                 """
             ).strip()
@@ -682,6 +704,18 @@ class TelegramBotAdapter:
             )
         except Exception:
             pass
+
+
+def _fmt_pct(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value) * 100:.1f}%"
+
+
+def _fmt_value(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.1f}"
 
 
 def main() -> None:

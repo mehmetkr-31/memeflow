@@ -54,6 +54,14 @@ def cmd_why(symbol: str) -> None:
     x_line = "X: unavailable"
     if x.get("ok"):
         x_line = f"X: {x['freshness']} (conf={x['confidence']}) - {x['summary']}"
+    risk = repositories.latest_risk_metrics_by_symbol(settings.db_path, symbol)
+    risk_line = "Risk metrics: unavailable"
+    if risk:
+        risk_line = (
+            f"Risk metrics: source={risk['source']} top10={_fmt_pct(risk.get('top10_holder_pct'))} "
+            f"single={_fmt_pct(risk.get('single_holder_pct'))} rug={_fmt_value(risk.get('rug_score'))} "
+            f"sniper={_fmt_pct(risk.get('sniper_bundle_pct'))}"
+        )
 
     print(
         dedent(
@@ -65,6 +73,7 @@ def cmd_why(symbol: str) -> None:
             Risk: {row['risk_score']}
             Action: {row['action_score']}
             Thesis: {row['thesis']}
+            {risk_line}
             {x_line}
             Updated: {row['created_at']}
             """
@@ -152,6 +161,18 @@ def cmd_xcheck(symbol: str) -> None:
             """
         ).strip()
     )
+
+
+def _fmt_pct(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value) * 100:.1f}%"
+
+
+def _fmt_value(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.1f}"
 
 
 def cmd_buy(symbol: str, amount: float) -> None:

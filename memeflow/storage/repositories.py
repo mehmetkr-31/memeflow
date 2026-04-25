@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import secrets
 
 from memeflow.schemas.score import TokenScore
+from memeflow.schemas.risk import TokenRiskMetrics
 from memeflow.schemas.token import TokenSnapshot
 from memeflow.storage.db import connect
 
@@ -86,6 +87,55 @@ def insert_score(db_path: str, token_id: int, score: TokenScore) -> None:
             ),
         )
         conn.commit()
+
+
+def insert_risk_metrics(db_path: str, token_id: int, metrics: TokenRiskMetrics) -> None:
+    def bool_or_none(value: bool | None) -> int | None:
+        if value is None:
+            return None
+        return 1 if value else 0
+
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO token_risk_metrics(
+              token_id, source, top10_holder_pct, single_holder_pct, rug_score,
+              sniper_bundle_pct, mint_authority_disabled, freeze_authority_disabled,
+              liquidity_locked
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                token_id,
+                metrics.source,
+                metrics.top10_holder_pct,
+                metrics.single_holder_pct,
+                metrics.rug_score,
+                metrics.sniper_bundle_pct,
+                bool_or_none(metrics.mint_authority_disabled),
+                bool_or_none(metrics.freeze_authority_disabled),
+                bool_or_none(metrics.liquidity_locked),
+            ),
+        )
+        conn.commit()
+
+
+def latest_risk_metrics_by_symbol(db_path: str, symbol: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT rm.source, rm.top10_holder_pct, rm.single_holder_pct, rm.rug_score,
+                   rm.sniper_bundle_pct, rm.mint_authority_disabled,
+                   rm.freeze_authority_disabled, rm.liquidity_locked, rm.created_at,
+                   t.symbol, t.address
+            FROM token_risk_metrics rm
+            JOIN tokens t ON t.id = rm.token_id
+            WHERE t.symbol = ?
+            ORDER BY rm.created_at DESC, rm.id DESC
+            LIMIT 1
+            """,
+            (symbol.upper(),),
+        ).fetchone()
+        return dict(row) if row else None
 
 
 def get_token_by_symbol(db_path: str, symbol: str) -> dict | None:

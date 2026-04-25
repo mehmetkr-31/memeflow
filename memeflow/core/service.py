@@ -6,8 +6,11 @@ from memeflow.core.scanner import merge_snapshots
 from memeflow.core.scorer import score_token
 from memeflow.providers.birdeye import BirdeyeClient
 from memeflow.providers.dexscreener import DexScreenerClient
+from memeflow.providers.gmgn import GMGNClient
 from memeflow.providers.hermes_recommender import HermesRecommender
+from memeflow.providers.rugcheck import RugCheckClient
 from memeflow.providers.x_signal import XSignalProvider
+from memeflow.schemas.risk import TokenRiskMetrics, merge_risk_metrics
 from memeflow.storage import repositories
 
 
@@ -16,6 +19,8 @@ class MemeFlowService:
         self.settings = settings
         self.dex = DexScreenerClient()
         self.birdeye = BirdeyeClient(api_key=settings.birdeye_api_key)
+        self.rugcheck = RugCheckClient(base_url=settings.rugcheck_api_base)
+        self.gmgn = GMGNClient(base_url=settings.gmgn_api_base)
         self.hermes_recommender = HermesRecommender(
             enabled=settings.hermes_recommender_enabled,
             hermes_bin=settings.hermes_bin,
@@ -42,7 +47,10 @@ class MemeFlowService:
         for snap in merged:
             token_id = repositories.upsert_token(self.settings.db_path, snap)
             repositories.insert_snapshot(self.settings.db_path, token_id, snap)
-            score = score_token(snap)
+            risk_metrics = self._fetch_risk_metrics(snap.address)
+            if risk_metrics:
+                repositories.insert_risk_metrics(self.settings.db_path, token_id, risk_metrics)
+            score = score_token(snap, risk_metrics=risk_metrics)
             repositories.insert_score(self.settings.db_path, token_id, score)
             scored.append(score)
 
@@ -78,3 +86,15 @@ class MemeFlowService:
             "address": token["address"],
             "symbol": token["symbol"],
         }
+
+    def _fetch_risk_metrics(self, address: str) -> TokenRiskMetrics | None:
+        if not self.settings.risk_providers_enabled:
+            return None
+        rows: list[TokenRiskMetrics] = []
+        rug = self.rugcheck.fetch_risk(address)
+        if rug:
+            rows.append(rug)
+        gmgn = self.gmgn.fetch_risk(address)
+        if gmgn:
+            rows.append(gmgn)
+        return merge_risk_metrics(rows)
