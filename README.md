@@ -54,6 +54,8 @@ python -m memeflow.interfaces.telegram_bot
 - `memeflow confirm <CODE>`
 - `memeflow trades`
 - `memeflow trade <ID>`
+- `memeflow positions`
+- `memeflow position <SYMBOL>`
 
 Telegram commands:
 
@@ -68,6 +70,8 @@ Telegram commands:
 - `/buy <SYMBOL> <SOL_AMOUNT>`
 - `/trades`
 - `/trade <ID>`
+- `/positions`
+- `/position <SYMBOL>`
 - `/alerts on|off|status`
 - `CONFIRM <CODE>`
 

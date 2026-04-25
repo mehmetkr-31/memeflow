@@ -55,6 +55,8 @@ class TelegramBotAdapter:
             {"command": "buy", "description": "Buy preview"},
             {"command": "trades", "description": "Trade history"},
             {"command": "trade", "description": "Trade detail"},
+            {"command": "positions", "description": "Open positions"},
+            {"command": "position", "description": "Position detail"},
             {"command": "alerts", "description": "Watchlist alerts on/off/status"},
             {"command": "help", "description": "Yardim"},
         ]
@@ -127,6 +129,8 @@ class TelegramBotAdapter:
                     /buy <SYMBOL> <SOL_AMOUNT>
                     /trades
                     /trade <ID>
+                    /positions
+                    /position <SYMBOL>
                     /alerts on|off|status
                     CONFIRM <CODE>
 
@@ -456,6 +460,50 @@ class TelegramBotAdapter:
             )
             return
 
+        if text.startswith("/positions"):
+            rows = repositories.list_positions(self.settings.db_path, actor_id)
+            if not rows:
+                self._send(chat_id, "No open positions.")
+                return
+            lines = ["<b>POSITIONS</b>"]
+            for row in rows:
+                lines.append(
+                    f"{escape(row['symbol'])} | qty={row['quantity']} | "
+                    f"avg=${row['avg_entry_price_usd']} | value=${row['current_value_usd']:.2f} | "
+                    f"pnl={_fmt_pct_points(row.get('unrealized_pnl_pct'))}"
+                )
+            self._send(chat_id, "\n".join(lines))
+            return
+
+        if text.startswith("/position"):
+            parts = text.split()
+            if len(parts) != 2:
+                self._send(chat_id, "Usage: /position <SYMBOL>")
+                return
+            symbol = parts[1].upper()
+            row = repositories.get_position(self.settings.db_path, actor_id, symbol)
+            if not row:
+                self._send(chat_id, f"No open position for {symbol}.")
+                return
+            self._send(
+                chat_id,
+                dedent(
+                    f"""
+                    <b>POSITION {escape(row['symbol'])}</b>
+                    Contract: <code>{escape(row['address'])}</code>
+                    Quantity: {row['quantity']}
+                    Cost basis USD: {row['cost_basis_usd']:.2f}
+                    Avg entry USD: {row['avg_entry_price_usd']}
+                    Current price USD: {row['current_price_usd']}
+                    Current value USD: {row['current_value_usd']:.2f}
+                    Unrealized PnL USD: {row['unrealized_pnl_usd']:.2f}
+                    Unrealized PnL %: {_fmt_pct_points(row.get('unrealized_pnl_pct'))}
+                    Updated: {escape(row['updated_at'])}
+                    """
+                ).strip(),
+            )
+            return
+
         if text.startswith("/alerts"):
             parts = text.split()
             if len(parts) != 2 or parts[1].lower() not in {"on", "off", "status"}:
@@ -716,6 +764,12 @@ def _fmt_value(value: object) -> str:
     if value is None:
         return "n/a"
     return f"{float(value):.1f}"
+
+
+def _fmt_pct_points(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.2f}%"
 
 
 def main() -> None:

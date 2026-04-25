@@ -128,10 +128,21 @@ class ManualBuyExecutor:
             status=lifecycle_status,
             tx_signature=submit.tx_signature,
         )
+        position = None
+        if submit.ok:
+            entry_price = repositories.get_latest_price_by_symbol(self.db_path, str(out["symbol"]))
+            position = repositories.upsert_position_from_buy(
+                self.db_path,
+                actor_id=actor_id,
+                symbol=str(out["symbol"]),
+                quantity=float(out["expected_amount_out"]),
+                entry_price_usd=entry_price,
+            )
         out["execution_mode"] = submit.mode
         out["execution_tx_signature"] = submit.tx_signature
         out["execution_message"] = submit.message
         out["trade_status"] = lifecycle_status
+        out["position"] = position
         return out
 
 

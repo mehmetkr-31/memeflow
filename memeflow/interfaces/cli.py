@@ -175,6 +175,12 @@ def _fmt_value(value: object) -> str:
     return f"{float(value):.1f}"
 
 
+def _fmt_pct_points(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.2f}%"
+
+
 def cmd_buy(symbol: str, amount: float) -> None:
     settings = get_settings()
     score = repositories.latest_score_by_symbol(settings.db_path, symbol)
@@ -278,6 +284,45 @@ def cmd_trade(trade_id: int) -> None:
     )
 
 
+def cmd_positions() -> None:
+    settings = get_settings()
+    rows = repositories.list_positions(settings.db_path, CLI_ACTOR_ID)
+    if not rows:
+        print("No open positions.")
+        return
+    for row in rows:
+        pnl_pct = _fmt_pct_points(row.get("unrealized_pnl_pct"))
+        print(
+            f"{row['symbol']} | qty={row['quantity']} | avg=${row['avg_entry_price_usd']} | "
+            f"value=${row['current_value_usd']:.2f} | pnl={pnl_pct}"
+        )
+
+
+def cmd_position(symbol: str) -> None:
+    settings = get_settings()
+    row = repositories.get_position(settings.db_path, CLI_ACTOR_ID, symbol)
+    if not row:
+        print(f"No open position for {symbol.upper()}.")
+        return
+    pnl_pct = _fmt_pct_points(row.get("unrealized_pnl_pct"))
+    print(
+        dedent(
+            f"""
+            POSITION {row['symbol']}
+            Contract: {row['address']}
+            Quantity: {row['quantity']}
+            Cost basis USD: {row['cost_basis_usd']:.2f}
+            Avg entry USD: {row['avg_entry_price_usd']}
+            Current price USD: {row['current_price_usd']}
+            Current value USD: {row['current_value_usd']:.2f}
+            Unrealized PnL USD: {row['unrealized_pnl_usd']:.2f}
+            Unrealized PnL %: {pnl_pct}
+            Updated: {row['updated_at']}
+            """
+        ).strip()
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="memeflow", description="MemeFlow CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -317,6 +362,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_trade = sub.add_parser("trade")
     p_trade.add_argument("id", type=int)
 
+    sub.add_parser("positions")
+
+    p_position = sub.add_parser("position")
+    p_position.add_argument("symbol")
+
     return parser
 
 
@@ -350,6 +400,10 @@ def main() -> None:
         cmd_trades(args.limit)
     elif args.cmd == "trade":
         cmd_trade(args.id)
+    elif args.cmd == "positions":
+        cmd_positions()
+    elif args.cmd == "position":
+        cmd_position(args.symbol)
     else:
         parser.print_help()
 

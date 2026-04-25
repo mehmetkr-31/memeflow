@@ -171,6 +171,24 @@ def get_latest_liquidity_by_symbol(db_path: str, symbol: str) -> float:
         return float(row["liquidity_usd"])
 
 
+def get_latest_price_by_symbol(db_path: str, symbol: str) -> float:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT s.price_usd
+            FROM token_snapshots s
+            JOIN tokens t ON t.id = s.token_id
+            WHERE t.symbol = ?
+            ORDER BY s.captured_at DESC
+            LIMIT 1
+            """,
+            (symbol.upper(),),
+        ).fetchone()
+        if not row:
+            return 0.0
+        return float(row["price_usd"])
+
+
 def get_actor_settings(db_path: str, actor_id: str) -> dict:
     with connect(db_path) as conn:
         row = conn.execute("SELECT * FROM actor_settings WHERE actor_id=?", (actor_id,)).fetchone()
@@ -441,6 +459,107 @@ def get_trade(db_path: str, actor_id: str, trade_id: int) -> dict | None:
             (trade_id, actor_id),
         ).fetchone()
         return dict(row) if row else None
+
+
+def upsert_position_from_buy(
+    db_path: str,
+    actor_id: str,
+    symbol: str,
+    quantity: float,
+    entry_price_usd: float,
+) -> dict | None:
+    if quantity <= 0:
+        return None
+    cost_basis_usd = max(0.0, quantity * entry_price_usd)
+    with connect(db_path) as conn:
+        token = conn.execute("SELECT id FROM tokens WHERE symbol=?", (symbol.upper(),)).fetchone()
+        if not token:
+            return None
+        token_id = int(token["id"])
+        current = conn.execute(
+            "SELECT quantity, cost_basis_usd FROM positions WHERE actor_id=? AND token_id=?",
+            (actor_id, token_id),
+        ).fetchone()
+        if current:
+            new_quantity = float(current["quantity"]) + quantity
+            new_cost = float(current["cost_basis_usd"]) + cost_basis_usd
+            avg = new_cost / new_quantity if new_quantity > 0 else 0.0
+            conn.execute(
+                """
+                UPDATE positions
+                SET quantity=?, cost_basis_usd=?, avg_entry_price_usd=?, updated_at=CURRENT_TIMESTAMP
+                WHERE actor_id=? AND token_id=?
+                """,
+                (new_quantity, new_cost, avg, actor_id, token_id),
+            )
+        else:
+            avg = cost_basis_usd / quantity if quantity > 0 else 0.0
+            conn.execute(
+                """
+                INSERT INTO positions(actor_id, token_id, quantity, cost_basis_usd, avg_entry_price_usd)
+                VALUES(?, ?, ?, ?, ?)
+                """,
+                (actor_id, token_id, quantity, cost_basis_usd, avg),
+            )
+        conn.commit()
+    return get_position(db_path, actor_id, symbol)
+
+
+def list_positions(db_path: str, actor_id: str) -> list[dict]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id, p.actor_id, p.quantity, p.cost_basis_usd, p.avg_entry_price_usd,
+                   p.created_at, p.updated_at, t.symbol, t.address,
+                   COALESCE((
+                     SELECT s.price_usd
+                     FROM token_snapshots s
+                     WHERE s.token_id = p.token_id
+                     ORDER BY s.captured_at DESC
+                     LIMIT 1
+                   ), 0) AS current_price_usd
+            FROM positions p
+            JOIN tokens t ON t.id = p.token_id
+            WHERE p.actor_id = ? AND p.quantity > 0
+            ORDER BY p.updated_at DESC
+            """,
+            (actor_id,),
+        ).fetchall()
+        return [_position_with_value(dict(r)) for r in rows]
+
+
+def get_position(db_path: str, actor_id: str, symbol: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT p.id, p.actor_id, p.quantity, p.cost_basis_usd, p.avg_entry_price_usd,
+                   p.created_at, p.updated_at, t.symbol, t.address,
+                   COALESCE((
+                     SELECT s.price_usd
+                     FROM token_snapshots s
+                     WHERE s.token_id = p.token_id
+                     ORDER BY s.captured_at DESC
+                     LIMIT 1
+                   ), 0) AS current_price_usd
+            FROM positions p
+            JOIN tokens t ON t.id = p.token_id
+            WHERE p.actor_id = ? AND t.symbol = ?
+            LIMIT 1
+            """,
+            (actor_id, symbol.upper()),
+        ).fetchone()
+        return _position_with_value(dict(row)) if row else None
+
+
+def _position_with_value(row: dict) -> dict:
+    quantity = float(row["quantity"])
+    current_price = float(row["current_price_usd"] or 0.0)
+    cost_basis = float(row["cost_basis_usd"] or 0.0)
+    current_value = quantity * current_price
+    row["current_value_usd"] = current_value
+    row["unrealized_pnl_usd"] = current_value - cost_basis
+    row["unrealized_pnl_pct"] = ((current_value - cost_basis) / cost_basis * 100.0) if cost_basis > 0 else None
+    return row
 
 
 def ensure_telegram_subscriber(db_path: str, chat_id: int) -> dict:

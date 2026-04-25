@@ -97,6 +97,19 @@ CREATE TABLE IF NOT EXISTS trades (
   FOREIGN KEY(token_id) REFERENCES tokens(id)
 );
 
+CREATE TABLE IF NOT EXISTS positions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id TEXT NOT NULL,
+  token_id INTEGER NOT NULL,
+  quantity REAL NOT NULL DEFAULT 0,
+  cost_basis_usd REAL NOT NULL DEFAULT 0,
+  avg_entry_price_usd REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(actor_id, token_id),
+  FOREIGN KEY(token_id) REFERENCES tokens(id)
+);
+
 CREATE TABLE IF NOT EXISTS trade_confirmations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   trade_id INTEGER NOT NULL,
