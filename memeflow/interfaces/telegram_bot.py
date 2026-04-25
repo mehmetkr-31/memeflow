@@ -27,10 +27,14 @@ class TelegramBotAdapter:
             db_path=self.settings.db_path,
             jupiter_client=JupiterClient(base_url=self.settings.jupiter_api_base),
         )
+        self.subscribers: set[int] = set()
+        self._alert_lock = threading.Lock()
 
     def run(self) -> None:
         init_db(self.settings.db_path)
         self._register_commands()
+        if self.settings.watch_alerts_enabled:
+            threading.Thread(target=self._watch_alert_loop, daemon=True).start()
         while True:
             updates = self._get_updates()
             for upd in updates:
@@ -86,6 +90,7 @@ class TelegramBotAdapter:
             data = str(callback.get("data") or "").strip()
             chat_id = (callback.get("message") or {}).get("chat", {}).get("id")
             if chat_id and data:
+                self.subscribers.add(int(chat_id))
                 actor_id = self._actor_id(int(chat_id))
                 repositories.get_actor_settings(self.settings.db_path, actor_id)
                 self._handle_callback(chat_id, actor_id, data)
@@ -96,6 +101,7 @@ class TelegramBotAdapter:
         chat_id = msg.get("chat", {}).get("id")
         if not chat_id or not text:
             return
+        self.subscribers.add(int(chat_id))
         text = self._normalize_command_text(text)
 
         actor_id = self._actor_id(int(chat_id))
@@ -386,6 +392,79 @@ class TelegramBotAdapter:
 
         self._send(chat_id, "Unknown command. Use /help.")
 
+    def _watch_alert_loop(self) -> None:
+        interval = max(60, int(self.settings.watch_alert_scan_seconds))
+        while True:
+            time.sleep(interval)
+            if not self.subscribers:
+                continue
+            if not self._alert_lock.acquire(blocking=False):
+                continue
+            try:
+                self._scan_and_alert_watchlist()
+            finally:
+                self._alert_lock.release()
+
+    def _scan_and_alert_watchlist(self) -> None:
+        before = self._watchlist_score_map()
+        self.service.run_scan()
+        after = self._watchlist_score_map()
+        alerts = self._build_watchlist_alerts(before, after)
+        if not alerts:
+            return
+        for chat_id in list(self.subscribers):
+            self._send(chat_id, alerts)
+
+    def _watchlist_score_map(self) -> dict[str, dict]:
+        rows = repositories.list_watchlist(self.settings.db_path)
+        out: dict[str, dict] = {}
+        for row in rows:
+            symbol = str(row["symbol"]).upper()
+            score = repositories.latest_score_by_symbol(self.settings.db_path, symbol)
+            if score:
+                out[symbol] = score
+        return out
+
+    def _build_watchlist_alerts(self, before: dict[str, dict], after: dict[str, dict]) -> str | None:
+        min_delta = float(self.settings.watch_alert_min_action_delta)
+        lines: list[str] = []
+        for symbol in sorted(after.keys()):
+            prev = before.get(symbol)
+            now = after[symbol]
+            if not prev:
+                continue
+            prev_action = float(prev["action_score"])
+            now_action = float(now["action_score"])
+            action_delta = now_action - prev_action
+            prev_label = str(prev["label"])
+            now_label = str(now["label"])
+            prev_risk = float(prev["risk_score"])
+            now_risk = float(now["risk_score"])
+            risk_delta = now_risk - prev_risk
+
+            if abs(action_delta) < min_delta and prev_label == now_label and abs(risk_delta) < 4:
+                continue
+
+            direction = "+" if action_delta >= 0 else ""
+            risk_direction = "+" if risk_delta >= 0 else ""
+            lines.append(
+                f"• <b>{escape(symbol)}</b>: {escape(prev_label)} → {escape(now_label)} | "
+                f"action {direction}{action_delta:.2f} ({now_action:.2f}) | "
+                f"risk {risk_direction}{risk_delta:.2f} ({now_risk:.2f})"
+            )
+
+        if not lines:
+            return None
+
+        body = "\n".join(lines[:8])
+        return dedent(
+            f"""
+            <b>WATCHLIST ALERT</b>
+            Scan tamamlandi, watchlist degisiklikleri:
+            {body}
+            """
+        ).strip()
+
     def _handle_callback(self, chat_id: int, actor_id: str, data: str) -> None:
         action, _, arg = data.partition(":")
         symbol = arg.upper().strip()
@@ -429,7 +508,8 @@ class TelegramBotAdapter:
         self._send(chat_id, "Action failed. Use /help.")
 
     def _scan_and_send(self, chat_id: int) -> None:
-        rows = self.service.run_scan()
+        with self._alert_lock:
+            rows = self.service.run_scan()
         if not rows:
             self._send(chat_id, "No candidates found.")
             return

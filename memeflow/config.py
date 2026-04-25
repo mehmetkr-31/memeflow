@@ -25,6 +25,14 @@ class Settings:
         "on",
     }
     hermes_recommender_timeout_seconds: int = int(os.getenv("MEMEFLOW_HERMES_RECOMMENDER_TIMEOUT_SECONDS", "22"))
+    watch_alerts_enabled: bool = os.getenv("MEMEFLOW_WATCH_ALERTS_ENABLED", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    watch_alert_scan_seconds: int = int(os.getenv("MEMEFLOW_WATCH_ALERT_SCAN_SECONDS", "300"))
+    watch_alert_min_action_delta: float = float(os.getenv("MEMEFLOW_WATCH_ALERT_MIN_ACTION_DELTA", "8"))
 
 
 def get_settings() -> Settings:

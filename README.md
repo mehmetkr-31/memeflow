@@ -132,6 +132,20 @@ Then use:
 - `memeflow xcheck <SYMBOL>`
 - Telegram `/xcheck <SYMBOL>`
 
+## Watchlist Alerts (Telegram)
+
+Telegram bot can run periodic scans and push watchlist deltas (label/action/risk changes):
+
+```bash
+export MEMEFLOW_WATCH_ALERTS_ENABLED=true
+export MEMEFLOW_WATCH_ALERT_SCAN_SECONDS=300
+export MEMEFLOW_WATCH_ALERT_MIN_ACTION_DELTA=8
+```
+
+Notes:
+- Alerts are sent only after at least one chat has interacted with the bot.
+- Manual `/scan` and periodic scan share the same lock to avoid overlapping runs.
+
 ## Solana Wallet Integration
 
 Enable real trade execution:
