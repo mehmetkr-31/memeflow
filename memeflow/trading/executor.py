@@ -120,6 +120,8 @@ class ManualBuyExecutor:
         submit = self.execution_boundary.submit_confirmed_buy(
             symbol=str(out["symbol"]),
             amount_sol=float(out["amount_in"]),
+            output_mint=str(out.get("address") or ""),
+            jupiter_client=self.jupiter_client,
         )
         lifecycle_status = "SUBMITTED" if submit.ok else "FAILED"
         repositories.update_trade_execution(

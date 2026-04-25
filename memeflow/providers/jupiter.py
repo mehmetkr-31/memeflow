@@ -57,6 +57,30 @@ class JupiterClient:
                 slippage_bps=100,
             )
 
+    def quote_buy(self, output_mint: str, amount_sol: float, slippage_bps: int = 100) -> dict[str, Any]:
+        amount_in_lamports = int(Decimal(str(amount_sol)) * (10 ** SOL_DECIMALS))
+        return self.quote_exact_in(
+            input_mint=SOL_MINT,
+            output_mint=output_mint,
+            amount=amount_in_lamports,
+            slippage_bps=slippage_bps,
+        )
+
+    def build_swap_transaction(self, quote_response: dict[str, Any], user_public_key: str) -> str:
+        url = f"{self.base_url}/swap"
+        payload = {
+            "quoteResponse": quote_response,
+            "userPublicKey": user_public_key,
+            "wrapAndUnwrapSol": True,
+        }
+        resp = requests.post(url, json=payload, timeout=self.timeout_seconds)
+        resp.raise_for_status()
+        data = resp.json()
+        tx = data.get("swapTransaction")
+        if not isinstance(tx, str) or not tx:
+            raise RuntimeError("swap_transaction_missing")
+        return tx
+
     def quote_exact_in(self, input_mint: str, output_mint: str, amount: int, slippage_bps: int) -> dict[str, Any]:
         params = {
             "inputMint": input_mint,

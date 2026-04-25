@@ -180,6 +180,7 @@ solana-keygen new --outfile ~/.config/solana/id.json
 # Set execution mode (default: dry_run)
 export MEMEFLOW_EXECUTION_MODE=live  # Use with caution!
 export SOLANA_KEYPAIR_PATH=~/.config/solana/id.json
+export MEMEFLOW_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 
 # Fund your wallet
 solana airdrop 1  # Devnet only

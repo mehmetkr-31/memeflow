@@ -358,7 +358,7 @@ def get_pending_trade_by_code(db_path: str, code: str) -> dict | None:
             """
             SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
                    t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
-                   tk.symbol
+                   tk.symbol, tk.address
             FROM trade_confirmations tc
             JOIN trades t ON t.id = tc.trade_id
             JOIN tokens tk ON tk.id = t.token_id
@@ -377,7 +377,7 @@ def confirm_trade_by_code(db_path: str, code: str) -> dict | None:
             """
             SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
                    t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
-                   tk.symbol
+                   tk.symbol, tk.address
             FROM trade_confirmations tc
             JOIN trades t ON t.id = tc.trade_id
             JOIN tokens tk ON tk.id = t.token_id
