@@ -103,7 +103,15 @@ class ManualBuyExecutor:
             symbol=str(out["symbol"]),
             amount_sol=float(out["amount_in"]),
         )
+        lifecycle_status = "SUBMITTED" if submit.ok else "FAILED"
+        repositories.update_trade_execution(
+            self.db_path,
+            trade_id=int(out["trade_id"]),
+            status=lifecycle_status,
+            tx_signature=submit.tx_signature,
+        )
         out["execution_mode"] = submit.mode
         out["execution_tx_signature"] = submit.tx_signature
         out["execution_message"] = submit.message
+        out["trade_status"] = lifecycle_status
         return out

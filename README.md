@@ -52,6 +52,8 @@ python -m memeflow.interfaces.telegram_bot
 - `memeflow set <key> <value>`
 - `memeflow buy <SYMBOL> --amount <SOL>`
 - `memeflow confirm <CODE>`
+- `memeflow trades`
+- `memeflow trade <ID>`
 
 Telegram commands:
 
@@ -64,6 +66,8 @@ Telegram commands:
 - `/settings`
 - `/set <key> <value>`
 - `/buy <SYMBOL> <SOL_AMOUNT>`
+- `/trades`
+- `/trade <ID>`
 - `CONFIRM <CODE>`
 
 Setting keys:

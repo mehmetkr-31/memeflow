@@ -210,9 +210,48 @@ def cmd_confirm(code: str) -> None:
             Symbol: {out['symbol']}
             Amount (SOL): {out['amount_in']}
             Expected tokens: {out['expected_amount_out']}
-            Trade status: CONFIRMED
+            Trade status: {out.get('trade_status', 'CONFIRMED')}
             Execution mode: {out.get('execution_mode', 'n/a')}
+            Tx signature: {out.get('execution_tx_signature') or 'n/a'}
             Execution message: {out.get('execution_message', 'n/a')}
+            """
+        ).strip()
+    )
+
+
+def cmd_trades(limit: int) -> None:
+    settings = get_settings()
+    rows = repositories.list_trades(settings.db_path, CLI_ACTOR_ID, limit=limit)
+    if not rows:
+        print("No trades yet.")
+        return
+    for row in rows:
+        tx = row.get("tx_signature") or "n/a"
+        print(
+            f"#{row['id']} {row['side']} {row['symbol']} | {row['status']} | "
+            f"{row['amount_in']} {row['amount_in_symbol']} -> {row['expected_amount_out']} | tx={tx}"
+        )
+
+
+def cmd_trade(trade_id: int) -> None:
+    settings = get_settings()
+    row = repositories.get_trade(settings.db_path, CLI_ACTOR_ID, trade_id)
+    if not row:
+        print(f"Trade not found: {trade_id}")
+        return
+    print(
+        dedent(
+            f"""
+            TRADE #{row['id']}
+            Symbol: {row['symbol']}
+            Contract: {row['address']}
+            Side: {row['side']}
+            Status: {row['status']}
+            Amount in: {row['amount_in']} {row['amount_in_symbol']}
+            Expected out: {row['expected_amount_out']}
+            Tx signature: {row.get('tx_signature') or 'n/a'}
+            Thesis: {row['thesis']}
+            Created: {row['created_at']}
             """
         ).strip()
     )
@@ -251,6 +290,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_confirm = sub.add_parser("confirm")
     p_confirm.add_argument("code")
 
+    p_trades = sub.add_parser("trades")
+    p_trades.add_argument("--limit", type=int, default=10)
+
+    p_trade = sub.add_parser("trade")
+    p_trade.add_argument("id", type=int)
+
     return parser
 
 
@@ -280,6 +325,10 @@ def main() -> None:
         cmd_buy(args.symbol, args.amount)
     elif args.cmd == "confirm":
         cmd_confirm(args.code)
+    elif args.cmd == "trades":
+        cmd_trades(args.limit)
+    elif args.cmd == "trade":
+        cmd_trade(args.id)
     else:
         parser.print_help()
 

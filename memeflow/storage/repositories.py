@@ -338,3 +338,56 @@ def confirm_trade_by_code(db_path: str, code: str) -> dict | None:
         conn.execute("UPDATE trades SET status='CONFIRMED' WHERE id=?", (item["trade_id"],))
         conn.commit()
         return {"ok": True, **item}
+
+
+def update_trade_execution(
+    db_path: str,
+    trade_id: int,
+    status: str,
+    tx_signature: str | None = None,
+) -> None:
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE trades
+            SET status=?, tx_signature=?
+            WHERE id=?
+            """,
+            (status, tx_signature, trade_id),
+        )
+        conn.commit()
+
+
+def list_trades(db_path: str, actor_id: str, limit: int = 10) -> list[dict]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT tr.id, tr.side, tr.amount_in, tr.amount_in_symbol,
+                   tr.expected_amount_out, tr.status, tr.tx_signature, tr.thesis,
+                   tr.created_at, tk.symbol, tk.address
+            FROM trades tr
+            JOIN tokens tk ON tk.id = tr.token_id
+            WHERE tr.actor_id = ?
+            ORDER BY tr.created_at DESC, tr.id DESC
+            LIMIT ?
+            """,
+            (actor_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_trade(db_path: str, actor_id: str, trade_id: int) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT tr.id, tr.actor_id, tr.side, tr.amount_in, tr.amount_in_symbol,
+                   tr.expected_amount_out, tr.status, tr.tx_signature, tr.thesis,
+                   tr.created_at, tk.symbol, tk.address
+            FROM trades tr
+            JOIN tokens tk ON tk.id = tr.token_id
+            WHERE tr.id = ? AND tr.actor_id = ?
+            LIMIT 1
+            """,
+            (trade_id, actor_id),
+        ).fetchone()
+        return dict(row) if row else None

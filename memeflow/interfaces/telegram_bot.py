@@ -54,6 +54,8 @@ class TelegramBotAdapter:
             {"command": "settings", "description": "Risk ayarlari"},
             {"command": "set", "description": "Ayar degistir"},
             {"command": "buy", "description": "Buy preview"},
+            {"command": "trades", "description": "Trade history"},
+            {"command": "trade", "description": "Trade detail"},
             {"command": "help", "description": "Yardim"},
         ]
         try:
@@ -123,6 +125,8 @@ class TelegramBotAdapter:
                     /settings
                     /set <key> <value>
                     /buy <SYMBOL> <SOL_AMOUNT>
+                    /trades
+                    /trade <ID>
                     CONFIRM <CODE>
 
                     keys: max_trade_sol, min_liquidity_usd, max_risk_score, max_top10_holder_pct,
@@ -382,9 +386,59 @@ class TelegramBotAdapter:
                     Symbol: {escape(out['symbol'])}
                     Amount (SOL): {out['amount_in']}
                     Expected tokens: {out['expected_amount_out']}
-                    Trade status: CONFIRMED
+                    Trade status: {escape(str(out.get('trade_status', 'CONFIRMED')))}
                     Execution mode: {escape(str(out.get('execution_mode', 'n/a')))}
+                    Tx signature: {escape(str(out.get('execution_tx_signature') or 'n/a'))}
                     Execution message: {escape(str(out.get('execution_message', 'n/a')))}
+                    """
+                ).strip(),
+            )
+            return
+
+        if text.startswith("/trades"):
+            rows = repositories.list_trades(self.settings.db_path, actor_id, limit=10)
+            if not rows:
+                self._send(chat_id, "No trades yet.")
+                return
+            lines = ["<b>TRADES</b>"]
+            for row in rows:
+                tx = row.get("tx_signature") or "n/a"
+                lines.append(
+                    f"#{row['id']} {escape(row['side'])} {escape(row['symbol'])} | "
+                    f"{escape(row['status'])} | {row['amount_in']} {escape(row['amount_in_symbol'])} | "
+                    f"tx={escape(str(tx))}"
+                )
+            self._send(chat_id, "\n".join(lines))
+            return
+
+        if text.startswith("/trade"):
+            parts = text.split()
+            if len(parts) != 2:
+                self._send(chat_id, "Usage: /trade <ID>")
+                return
+            try:
+                trade_id = int(parts[1])
+            except ValueError:
+                self._send(chat_id, "Trade ID must be numeric.")
+                return
+            row = repositories.get_trade(self.settings.db_path, actor_id, trade_id)
+            if not row:
+                self._send(chat_id, f"Trade not found: {trade_id}")
+                return
+            self._send(
+                chat_id,
+                dedent(
+                    f"""
+                    <b>TRADE #{row['id']}</b>
+                    Symbol: {escape(row['symbol'])}
+                    Contract: <code>{escape(row['address'])}</code>
+                    Side: {escape(row['side'])}
+                    Status: {escape(row['status'])}
+                    Amount in: {row['amount_in']} {escape(row['amount_in_symbol'])}
+                    Expected out: {row['expected_amount_out']}
+                    Tx signature: {escape(str(row.get('tx_signature') or 'n/a'))}
+                    Thesis: {escape(row['thesis'])}
+                    Created: {escape(row['created_at'])}
                     """
                 ).strip(),
             )
