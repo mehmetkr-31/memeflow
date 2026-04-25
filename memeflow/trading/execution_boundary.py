@@ -105,3 +105,18 @@ class ExecutionBoundary:
         if not isinstance(result, str) or not result:
             raise RuntimeError("missing_transaction_signature")
         return result
+
+    def submit_confirmed_sell(self, symbol: str, quantity: float) -> ExecutionResult:
+        if self.execution_mode == "live":
+            return ExecutionResult(
+                ok=False,
+                mode="live",
+                tx_signature=None,
+                message="Live sell execution is not enabled yet; use dry_run for assisted exit previews.",
+            )
+        return ExecutionResult(
+            ok=True,
+            mode="dry_run",
+            tx_signature=None,
+            message=f"Dry-run: would submit SELL {quantity} {symbol}. Live sell execution is not enabled yet.",
+        )

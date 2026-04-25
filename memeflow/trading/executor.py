@@ -84,6 +84,8 @@ class ManualBuyExecutor:
             return None
         if str(pending["actor_id"]) != actor_id:
             return {"ok": False, "reason": "actor_mismatch"}
+        if str(pending.get("side", "BUY")) == "SELL":
+            return self._confirm_sell(code)
 
         # Re-check dynamic guardrails before confirmation finalize.
         symbol = str(pending["symbol"])
@@ -139,6 +141,67 @@ class ManualBuyExecutor:
                 symbol=str(out["symbol"]),
                 quantity=float(out["expected_amount_out"]),
                 entry_price_usd=entry_price,
+            )
+        out["execution_mode"] = submit.mode
+        out["execution_tx_signature"] = submit.tx_signature
+        out["execution_message"] = submit.message
+        out["trade_status"] = lifecycle_status
+        out["position"] = position
+        return out
+
+    def preview_sell_and_record(self, actor_id: str, symbol: str, pct: float) -> dict | None:
+        if pct <= 0 or pct > 100:
+            return {"ok": False, "reason": "invalid_pct"}
+        position = repositories.get_position(self.db_path, actor_id, symbol)
+        if not position:
+            return {"ok": False, "reason": "position_not_found"}
+        quantity = float(position["quantity"]) * (pct / 100.0)
+        expected_value_usd = quantity * float(position["current_price_usd"] or 0.0)
+        thesis = f"manual sell preview for {pct:.2f}% of position"
+        trade_id = repositories.record_sell_preview(
+            self.db_path,
+            actor_id=actor_id,
+            symbol=symbol.upper(),
+            quantity=quantity,
+            expected_value_usd=expected_value_usd,
+            thesis=thesis,
+        )
+        if trade_id is None:
+            return {"ok": False, "reason": "token_not_found"}
+        confirmation_code = repositories.create_trade_confirmation(self.db_path, trade_id)
+        return {
+            "ok": True,
+            "trade_id": trade_id,
+            "confirmation_code": confirmation_code,
+            "symbol": symbol.upper(),
+            "pct": pct,
+            "quantity": quantity,
+            "expected_value_usd": expected_value_usd,
+            "status": "PREVIEW",
+        }
+
+    def _confirm_sell(self, code: str) -> dict | None:
+        out = repositories.confirm_trade_by_code(self.db_path, code)
+        if not out or not out.get("ok"):
+            return out
+        submit = self.execution_boundary.submit_confirmed_sell(
+            symbol=str(out["symbol"]),
+            quantity=float(out["amount_in"]),
+        )
+        lifecycle_status = "SUBMITTED" if submit.ok else "FAILED"
+        repositories.update_trade_execution(
+            self.db_path,
+            trade_id=int(out["trade_id"]),
+            status=lifecycle_status,
+            tx_signature=submit.tx_signature,
+        )
+        position = None
+        if submit.ok:
+            position = repositories.reduce_position_from_sell(
+                self.db_path,
+                actor_id=str(out["actor_id"]),
+                symbol=str(out["symbol"]),
+                quantity=float(out["amount_in"]),
             )
         out["execution_mode"] = submit.mode
         out["execution_tx_signature"] = submit.tx_signature

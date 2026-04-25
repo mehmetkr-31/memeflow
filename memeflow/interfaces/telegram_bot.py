@@ -53,6 +53,7 @@ class TelegramBotAdapter:
             {"command": "settings", "description": "Risk ayarlari"},
             {"command": "set", "description": "Ayar degistir"},
             {"command": "buy", "description": "Buy preview"},
+            {"command": "sell", "description": "Sell preview"},
             {"command": "trades", "description": "Trade history"},
             {"command": "trade", "description": "Trade detail"},
             {"command": "positions", "description": "Open positions"},
@@ -127,6 +128,7 @@ class TelegramBotAdapter:
                     /settings
                     /set <key> <value>
                     /buy <SYMBOL> <SOL_AMOUNT>
+                    /sell <SYMBOL> <PCT>
                     /trades
                     /trade <ID>
                     /positions
@@ -381,6 +383,41 @@ class TelegramBotAdapter:
             )
             return
 
+        if text.startswith("/sell"):
+            parts = text.split()
+            if len(parts) != 3:
+                self._send(chat_id, "Usage: /sell <SYMBOL> <PCT>")
+                return
+            symbol = parts[1].upper()
+            try:
+                pct = float(parts[2])
+            except ValueError:
+                self._send(chat_id, "Percent must be numeric, e.g. /sell GOON 50")
+                return
+            out = self.executor.preview_sell_and_record(actor_id, symbol, pct)
+            if not out:
+                self._send(chat_id, "Could not create sell preview.")
+                return
+            if not out.get("ok"):
+                self._send(chat_id, f"Sell preview rejected: {out.get('reason', 'unknown')}")
+                return
+            self._send(
+                chat_id,
+                dedent(
+                    f"""
+                    <b>SELL PREVIEW</b>
+                    Symbol: {escape(out['symbol'])}
+                    Percent: {out['pct']}%
+                    Quantity: {out['quantity']}
+                    Est. value USD: {out['expected_value_usd']:.2f}
+
+                    Confirm in 10 minutes:
+                    <code>CONFIRM {out['confirmation_code']}</code>
+                    """
+                ).strip(),
+            )
+            return
+
         if text.upper().startswith("CONFIRM"):
             parts = text.split()
             if len(parts) != 2:
@@ -400,8 +437,9 @@ class TelegramBotAdapter:
                     f"""
                     <b>CONFIRMED</b>
                     Symbol: {escape(out['symbol'])}
-                    Amount (SOL): {out['amount_in']}
-                    Expected tokens: {out['expected_amount_out']}
+                    Side: {escape(str(out.get('side', 'BUY')))}
+                    Amount in: {out['amount_in']} {escape(str(out.get('amount_in_symbol', 'SOL')))}
+                    Expected out/value: {out['expected_amount_out']}
                     Trade status: {escape(str(out.get('trade_status', 'CONFIRMED')))}
                     Execution mode: {escape(str(out.get('execution_mode', 'n/a')))}
                     Tx signature: {escape(str(out.get('execution_tx_signature') or 'n/a'))}

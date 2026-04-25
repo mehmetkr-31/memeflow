@@ -337,6 +337,30 @@ def record_buy_preview(
         return int(cursor.lastrowid)
 
 
+def record_sell_preview(
+    db_path: str,
+    actor_id: str,
+    symbol: str,
+    quantity: float,
+    expected_value_usd: float,
+    thesis: str,
+) -> int | None:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT id FROM tokens WHERE symbol=?", (symbol.upper(),)).fetchone()
+        if not row:
+            return None
+        token_id = int(row["id"])
+        cursor = conn.execute(
+            """
+            INSERT INTO trades(actor_id, token_id, side, amount_in, amount_in_symbol, expected_amount_out, status, thesis)
+            VALUES(?, ?, 'SELL', ?, ?, ?, 'PREVIEW', ?)
+            """,
+            (actor_id, token_id, quantity, symbol.upper(), expected_value_usd, thesis),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
 def create_trade_confirmation(db_path: str, trade_id: int, ttl_minutes: int = 10) -> str:
     code = secrets.token_hex(3).upper()
     expires_at = (datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat()
@@ -357,8 +381,8 @@ def get_pending_trade_by_code(db_path: str, code: str) -> dict | None:
         row = conn.execute(
             """
             SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
-                   t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
-                   tk.symbol, tk.address
+                   t.actor_id, t.side, t.amount_in_symbol, t.status AS trade_status,
+                   t.amount_in, t.expected_amount_out, tk.symbol, tk.address
             FROM trade_confirmations tc
             JOIN trades t ON t.id = tc.trade_id
             JOIN tokens tk ON tk.id = t.token_id
@@ -376,8 +400,8 @@ def confirm_trade_by_code(db_path: str, code: str) -> dict | None:
         row = conn.execute(
             """
             SELECT tc.id AS confirmation_id, tc.trade_id, tc.status, tc.expires_at,
-                   t.actor_id, t.status AS trade_status, t.amount_in, t.expected_amount_out,
-                   tk.symbol, tk.address
+                   t.actor_id, t.side, t.amount_in_symbol, t.status AS trade_status,
+                   t.amount_in, t.expected_amount_out, tk.symbol, tk.address
             FROM trade_confirmations tc
             JOIN trades t ON t.id = tc.trade_id
             JOIN tokens tk ON tk.id = t.token_id
@@ -501,6 +525,38 @@ def upsert_position_from_buy(
                 """,
                 (actor_id, token_id, quantity, cost_basis_usd, avg),
             )
+        conn.commit()
+    return get_position(db_path, actor_id, symbol)
+
+
+def reduce_position_from_sell(db_path: str, actor_id: str, symbol: str, quantity: float) -> dict | None:
+    if quantity <= 0:
+        return None
+    with connect(db_path) as conn:
+        token = conn.execute("SELECT id FROM tokens WHERE symbol=?", (symbol.upper(),)).fetchone()
+        if not token:
+            return None
+        token_id = int(token["id"])
+        current = conn.execute(
+            "SELECT quantity, cost_basis_usd FROM positions WHERE actor_id=? AND token_id=?",
+            (actor_id, token_id),
+        ).fetchone()
+        if not current:
+            return None
+        current_qty = float(current["quantity"])
+        sell_qty = min(quantity, current_qty)
+        new_quantity = current_qty - sell_qty
+        cost_basis = float(current["cost_basis_usd"])
+        remaining_cost = cost_basis * (new_quantity / current_qty) if current_qty > 0 else 0.0
+        avg = remaining_cost / new_quantity if new_quantity > 0 else 0.0
+        conn.execute(
+            """
+            UPDATE positions
+            SET quantity=?, cost_basis_usd=?, avg_entry_price_usd=?, updated_at=CURRENT_TIMESTAMP
+            WHERE actor_id=? AND token_id=?
+            """,
+            (new_quantity, remaining_cost, avg, actor_id, token_id),
+        )
         conn.commit()
     return get_position(db_path, actor_id, symbol)
 

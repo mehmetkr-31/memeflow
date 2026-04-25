@@ -235,8 +235,9 @@ def cmd_confirm(code: str) -> None:
             f"""
             CONFIRMED
             Symbol: {out['symbol']}
-            Amount (SOL): {out['amount_in']}
-            Expected tokens: {out['expected_amount_out']}
+            Side: {out.get('side', 'BUY')}
+            Amount in: {out['amount_in']} {out.get('amount_in_symbol', 'SOL')}
+            Expected out/value: {out['expected_amount_out']}
             Trade status: {out.get('trade_status', 'CONFIRMED')}
             Execution mode: {out.get('execution_mode', 'n/a')}
             Tx signature: {out.get('execution_tx_signature') or 'n/a'}
@@ -323,6 +324,36 @@ def cmd_position(symbol: str) -> None:
     )
 
 
+def cmd_sell(symbol: str, pct: float) -> None:
+    settings = get_settings()
+    executor = ManualBuyExecutor(
+        db_path=settings.db_path,
+        jupiter_client=JupiterClient(base_url=settings.jupiter_api_base),
+    )
+    out = executor.preview_sell_and_record(CLI_ACTOR_ID, symbol.upper(), pct)
+    if not out:
+        print("Could not create sell preview.")
+        return
+    if not out.get("ok"):
+        print(f"Sell preview rejected: {out.get('reason', 'unknown')}")
+        return
+    print(
+        dedent(
+            f"""
+            SELL PREVIEW
+            Symbol: {out['symbol']}
+            Percent: {out['pct']}%
+            Quantity: {out['quantity']}
+            Est. value USD: {out['expected_value_usd']:.2f}
+            Status: {out['status']}
+            Confirmation code: {out['confirmation_code']}
+
+            Confirm with: memeflow confirm {out['confirmation_code']}
+            """
+        ).strip()
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="memeflow", description="MemeFlow CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -352,6 +383,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_buy = sub.add_parser("buy")
     p_buy.add_argument("symbol")
     p_buy.add_argument("--amount", type=float, required=True)
+
+    p_sell = sub.add_parser("sell")
+    p_sell.add_argument("symbol")
+    p_sell.add_argument("--pct", type=float, required=True)
 
     p_confirm = sub.add_parser("confirm")
     p_confirm.add_argument("code")
@@ -394,6 +429,8 @@ def main() -> None:
         cmd_set(args.key, args.value)
     elif args.cmd == "buy":
         cmd_buy(args.symbol, args.amount)
+    elif args.cmd == "sell":
+        cmd_sell(args.symbol, args.pct)
     elif args.cmd == "confirm":
         cmd_confirm(args.code)
     elif args.cmd == "trades":
